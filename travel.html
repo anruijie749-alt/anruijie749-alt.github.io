@@ -1058,7 +1058,7 @@ async function generatePlan() {
 
     const healthItems = health.split(/[、,，]/).map(x => x.trim()).filter(Boolean);
     const healthText = healthItems.map(x => HEALTH_ADVICE[x]).filter(Boolean).join('');
-    const prefItems = prefs.split(/[、,，]/).map(x => x.trim()).filter(Boolean);
+    const prefItems = prefs.split(/[、,，]/).map(x => x.trim()).filter(x => x && x !== '未特别说明');
 
     const L = [];
     L.push('🏡 你的专属旅居方案');
