@@ -919,60 +919,50 @@ ${extra ? `- 特别要求：${extra}` : ''}
 
 let apiUrlUsed = '';
 try {
-   // 请求自己的 Vercel 后端（Edge 运行时 + 流式返回，不受 10 秒限制）
-   // 本地打开（双击文件的 file:// ，或本地打开的 127.0.0.1/localhost/局域网地址）都没有后端，自动改走线上接口
-   const h = location.hostname;
-   const isLocal = location.protocol === 'file:' || h === '' || h === 'localhost' || h === '127.0.0.1' || h === '0.0.0.0'
-     || h.startsWith('192.168.') || h.startsWith('10.') || h.startsWith('172.1') || h.startsWith('172.2') || h.startsWith('172.3')
-     || h.endsWith('.local');
-   const API_URL = isLocal ? 'https://www.anrjai.com/api/generate-plan' : '/api/generate-plan';
-   apiUrlUsed = API_URL;
-   // 网络偶发失败（临时拦截、连接抖动）时自动重试一次，避免一次失败就报错
+   // 直连智谱 AI（国内域名，可直连；本站点 AI 旅居规划专用）
+   // 巡检注意：此段为专项配置，请勿改回相对路径 /api 或 Vercel 域名
+   const ZHIPU_URL = 'https://open.bigmodel.cn/api/paas/v4/chat/completions';
+   const ZHIPU_KEY = 'cbd9d56e331b4a27abc7cea3aee33c04.lkZeBq06CSa2GaBv';
+   apiUrlUsed = ZHIPU_URL;
+
+   resultArea.classList.add('visible');
+   resultContent.innerHTML = '<span style="color:rgba(255,255,255,0.55);">AI 正在为你规划，请稍候…</span>';
+   resultArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
    let response = null;
-   let lastErr = null;
    for (let attempt = 1; attempt <= 2; attempt++) {
      try {
-       response = await fetch(API_URL, {
+       response = await fetch(ZHIPU_URL, {
          method: 'POST',
-         headers: { 'Content-Type': 'application/json' },
-         body: JSON.stringify({ prompt: prompt })
+         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ZHIPU_KEY },
+         body: JSON.stringify({
+           model: 'glm-4-flash',
+           messages: [{ role: 'user', content: prompt }],
+           temperature: 0.7
+         })
        });
        if (response.ok) break;
-       let msg = (response.status === 404 || response.status === 405 || response.status >= 500)
-         ? 'AI 服务暂时不可用，请稍后再试' : '请求失败，请稍后再试';
-       try { const d = await response.json(); if (d && d.error) msg = d.error; } catch (e) {}
+       let msg = 'AI 服务暂时不可用，请稍后再试';
+       try { const d = await response.json(); if (d && d.error && d.error.message) msg = d.error.message; } catch (e) {}
        throw new Error(msg);
      } catch (e) {
-       lastErr = e;
        const netErr = (e && e.name === 'TypeError');
        if (!netErr || attempt === 2) throw e;
        await new Promise(function(res){ setTimeout(res, 1500); });
      }
    }
 
-    // 流式接收：内容边生成边显示，不用干等
-    resultArea.classList.add('visible');
-    resultContent.innerHTML = '<span style="color:rgba(255,255,255,0.55);">AI 正在规划中，内容会陆续显示…</span>';
-    resultArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
+   const data = await response.json();
+   let fullText = '';
+   try {
+     fullText = data.choices && data.choices[0] && data.choices[0].message
+       ? (data.choices[0].message.content || '') : '';
+   } catch (e) {}
+   if (!fullText.trim()) {
+     throw new Error('AI 未返回内容，请稍后重试');
+   }
+   resultContent.innerHTML = fullText.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let fullText = '';
-    let gotAny = false;
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      const piece = decoder.decode(chunk.value, { stream: true });
-      if (piece) { fullText += piece; gotAny = true; }
-      resultContent.innerHTML = fullText.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-    }
-    fullText += decoder.decode();
-    if (!fullText.trim()) {
-      throw new Error('AI 未返回内容，请稍后重试');
-    }
-    resultContent.innerHTML = fullText.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-
-  
   } catch (err) {
     errorMsg.textContent = '生成失败：' + err.message + '。可以直接再点一次；如果还是不行，先看下面的旅居准备指南，过一会儿再回来试。';
     errorMsg.style.display = 'block';
