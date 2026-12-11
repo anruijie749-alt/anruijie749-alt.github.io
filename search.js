@@ -77,7 +77,7 @@
     if (IDX || FAILED) { cb(); return; }
     if (LOADING) { setTimeout(function () { loadIndex(cb); }, 150); return; }
     LOADING = true;
-    var url = 'search-index.json';
+    var url = 'search-index.json?d=' + Math.floor(Date.now() / 86400000);
     var xhr = new XMLHttpRequest();
     xhr.open('GET', url, true);
     xhr.onload = function () {
