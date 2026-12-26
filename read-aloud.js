@@ -14,7 +14,7 @@
   var RATE_BASE = 0.9;
   var CHARS_PER_SEC = 6.2;
   var SEG_MAX = 60;
-  var POS_TTL = 3 * 24 * 3600 * 1000;
+  var POS_TTL = 30 * 24 * 3600 * 1000;
 
   var state = {
     rate: RATE_DEFAULT,
