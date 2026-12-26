@@ -10,7 +10,8 @@
   }
 
   var RATES = [0.7, 0.9, 1.1, 1.3];
-  var RATE_DEFAULT = 0.9;
+  var RATE_DEFAULT = 1.3;
+  var RATE_BASE = 0.9;
   var CHARS_PER_SEC = 6.2;
   var SEG_MAX = 60;
   var POS_TTL = 3 * 24 * 3600 * 1000;
@@ -29,7 +30,7 @@
     hinted: false,
     errCount: 0,
     uid: 0,
-    cps: 6.2,
+    cps: CHARS_PER_SEC * (RATE_DEFAULT / RATE_BASE),
     calib: 0,
     segStart: 0,
     segBase: 0,
@@ -421,7 +422,7 @@
     rate.addEventListener('click', function () {
       var i = RATES.indexOf(state.rate);
       state.rate = RATES[(i + 1) % RATES.length];
-      state.cps = CHARS_PER_SEC * (state.rate / RATE_DEFAULT);
+      state.cps = CHARS_PER_SEC * (state.rate / RATE_BASE);
       updateRateLabel();
       if (state.active) {
         updateProgress();
