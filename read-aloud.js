@@ -138,19 +138,14 @@
 
   var cachedVoice = null;
   var voiceSearched = false;
+  var VOICE_KEY = 'ra_voice_pick';
 
-  function pickVoice() {
-    if (voiceSearched && cachedVoice) {
-      return cachedVoice;
-    }
+  function zhVoiceList() {
     var list = [];
     try {
       list = window.speechSynthesis.getVoices() || [];
     } catch (e) {
       list = [];
-    }
-    if (!list.length) {
-      return null;
     }
     var zh = [];
     for (var i = 0; i < list.length; i++) {
@@ -158,20 +153,52 @@
         zh.push(list[i]);
       }
     }
+    zh.sort(function (a, b) {
+      var sa = /CN|Hans|Chinese|普通话|中文/i.test((a.lang || '') + ' ' + (a.name || '')) ? 0 : 1;
+      var sb = /CN|Hans|Chinese|普通话|中文/i.test((b.lang || '') + ' ' + (b.name || '')) ? 0 : 1;
+      return sa - sb;
+    });
+    return zh;
+  }
+
+  function savedVoiceIdx() {
+    try {
+      var n = parseInt(window.localStorage.getItem(VOICE_KEY), 10);
+      return (n >= 0) ? n : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function pickVoice() {
+    if (voiceSearched && cachedVoice) {
+      return cachedVoice;
+    }
+    var zh = zhVoiceList();
     if (!zh.length) {
       voiceSearched = true;
       return null;
     }
-    var pick = null;
-    for (var k = 0; k < zh.length; k++) {
-      if (/CN|Hans|Chinese|普通话|中文/i.test((zh[k].lang || '') + ' ' + (zh[k].name || ''))) {
-        pick = zh[k];
-        break;
-      }
+    var idx = savedVoiceIdx();
+    if (idx >= zh.length) {
+      idx = 0;
     }
-    cachedVoice = pick || zh[0];
+    cachedVoice = zh[idx];
     voiceSearched = true;
     return cachedVoice;
+  }
+
+  function refreshVoiceBtn() {
+    if (!UI || !UI.voice) {
+      return;
+    }
+    var zh = zhVoiceList();
+    if (zh.length < 2) {
+      UI.voice.hidden = true;
+      return;
+    }
+    UI.voice.hidden = false;
+    UI.voice.textContent = '声音 ' + ((savedVoiceIdx() % zh.length) + 1) + '/' + zh.length;
   }
 
   try {
@@ -179,6 +206,7 @@
       voiceSearched = false;
       cachedVoice = null;
       pickVoice();
+      refreshVoiceBtn();
     };
   } catch (e) {}
 
@@ -348,6 +376,18 @@
     rate.setAttribute('aria-label', '调整语速');
     rate.title = '调整语速';
 
+    var voice = document.createElement('button');
+    voice.type = 'button';
+    voice.className = 'ra-btn ra-voice';
+    voice.id = 'ra-voice';
+    voice.style.width = 'auto';
+    voice.style.padding = '0 9px';
+    voice.style.borderRadius = '999px';
+    voice.style.fontSize = '11.5px';
+    voice.textContent = '换声音';
+    voice.setAttribute('aria-label', '换一个朗读的声音');
+    voice.title = '换一个朗读的声音';
+
     var close = document.createElement('button');
     close.type = 'button';
     close.className = 'ra-btn ra-stop';
@@ -362,6 +402,7 @@
     panel.appendChild(track);
     panel.appendChild(time);
     panel.appendChild(rate);
+    panel.appendChild(voice);
     panel.appendChild(close);
 
     bar.appendChild(fab);
@@ -379,7 +420,9 @@
     UI.thumb = thumb;
     UI.time = time;
     UI.rate = rate;
+    UI.voice = voice;
     UI.close = close;
+    refreshVoiceBtn();
 
     fab.addEventListener('click', function () {
       if (!state.active) {
@@ -430,6 +473,22 @@
           jumpTo(state.idx, state.curChar, true);
         }
       }
+    });
+
+    voice.addEventListener('click', function () {
+      var zh = zhVoiceList();
+      if (zh.length < 2) {
+        showToast('这台设备只有一种中文声音');
+        return;
+      }
+      var idx = (savedVoiceIdx() + 1) % zh.length;
+      try {
+        window.localStorage.setItem(VOICE_KEY, String(idx));
+      } catch (e) {}
+      voiceSearched = false;
+      cachedVoice = null;
+      refreshVoiceBtn();
+      showToast('已换成：' + (zh[idx].name || '第 ' + (idx + 1) + ' 个声音'));
     });
 
     close.addEventListener('click', function () {
