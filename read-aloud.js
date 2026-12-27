@@ -30,6 +30,9 @@
     hinted: false,
     errCount: 0,
     uid: 0,
+    stall: 0,
+    idle: 0,
+    keep: 0,
     cps: CHARS_PER_SEC * (RATE_DEFAULT / RATE_BASE),
     calib: 0,
     segStart: 0,
@@ -769,6 +772,7 @@
       if (token !== state.uid) {
         return;
       }
+      state.idle = 0;
       if (ev && typeof ev.charIndex === 'number' && ev.charIndex >= 0) {
         var dt = (Date.now() - state.segStart) / 1000;
         var read = off + ev.charIndex;
@@ -786,14 +790,30 @@
       }
     };
 
+    u.onstart = function () {
+      if (token !== state.uid) {
+        return;
+      }
+      state.idle = 0;
+      state.stall = 0;
+    };
+
     u.onend = function () {
       if (token !== state.uid || !state.active || state.paused) {
         return;
       }
       state.errCount = 0;
+      state.stall = 0;
+      state.idle = 0;
       state.curChar = 0;
       savePos();
-      speakAt(i + 1, 0);
+      var nextToken = state.uid;
+      window.setTimeout(function () {
+        if (nextToken !== state.uid || !state.active || state.paused) {
+          return;
+        }
+        speakAt(i + 1, 0);
+      }, 140);
     };
 
     u.onerror = function (ev) {
@@ -803,6 +823,7 @@
       if (ev && (ev.error === 'interrupted' || ev.error === 'canceled')) {
         return;
       }
+      state.idle = 0;
       state.errCount = (state.errCount || 0) + 1;
       if (state.errCount > 3) {
         finish();
@@ -813,8 +834,14 @@
     };
 
     state.utt = u;
+    state.idle = 0;
     try {
       window.speechSynthesis.speak(u);
+      try {
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+      } catch (e) {}
     } catch (e) {
       finish();
       return;
@@ -834,11 +861,64 @@
     }, 2600);
   }
 
+  function startKeep() {
+    stopKeep();
+    state.keep = window.setInterval(function () {
+      if (!state.active || state.paused || state.seeking) {
+        return;
+      }
+      var item = state.queue[state.idx];
+      if (!item) {
+        return;
+      }
+      var speaking = false;
+      var pending = false;
+      try {
+        speaking = window.speechSynthesis.speaking;
+        pending = window.speechSynthesis.pending;
+      } catch (e) {}
+      if (speaking || pending) {
+        state.idle = 0;
+        return;
+      }
+      state.idle = (state.idle || 0) + 1;
+      if (state.idle < 3) {
+        return;
+      }
+      state.idle = 0;
+      state.stall = (state.stall || 0) + 1;
+      state.uid++;
+      try {
+        window.speechSynthesis.cancel();
+      } catch (e) {}
+      var idx = state.idx;
+      if (state.stall > 2) {
+        state.stall = 0;
+        idx = idx + 1;
+      }
+      window.setTimeout(function () {
+        if (!state.active || state.paused) {
+          return;
+        }
+        speakAt(idx, 0);
+      }, 160);
+    }, 1000);
+  }
+
+  function stopKeep() {
+    if (state.keep) {
+      window.clearInterval(state.keep);
+      state.keep = 0;
+    }
+  }
+
   function jumpTo(i, offset, play) {
     if (!state.queue.length) {
       return;
     }
     state.uid++;
+    state.stall = 0;
+    state.idle = 0;
     try {
       window.speechSynthesis.cancel();
     } catch (e) {}
@@ -873,6 +953,9 @@
     state.paused = false;
     state.errCount = 0;
     state.curChar = 0;
+    state.stall = 0;
+    state.idle = 0;
+    startKeep();
     document.body.classList.add('ra-reading');
     UI.panel.hidden = false;
     UI.fab.hidden = true;
@@ -924,6 +1007,7 @@
   function stop(keepPos) {
     state.uid++;
     stopTicker();
+    stopKeep();
     state.active = false;
     state.paused = false;
     state.seeking = false;
