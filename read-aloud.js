@@ -252,6 +252,7 @@
       return;
     }
     var css = [
+      '.ra-bar [hidden]{display:none !important;}',
       '.ra-bar{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:9998;font-family:inherit;display:flex;justify-content:flex-end;}',
       '.ra-fab{width:44px;height:44px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;',
       'color:#00f2fe;background:rgba(9,20,26,.72);border:1px solid rgba(0,242,254,.45);',
