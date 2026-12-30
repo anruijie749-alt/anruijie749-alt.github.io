@@ -13,12 +13,32 @@
   var sel = -1;
 
   var HOT = [
-    { u: 'travel.html', t: 'AI 旅居方案生成' },
-    { u: 'health.html', t: '乐龄品质生活指南' },
-    { u: 'senior.html', t: '身体叙事馆' },
-    { u: 'tools.html', t: 'AI 工具助手' },
-    { u: 'weiquan.html', t: '维权助手' },
-    { u: 'sitemap.html', t: '全部内容地图' }
+    { g: '旅居', u: 'travel.html', t: 'AI 旅居方案生成' },
+    { g: '旅居', u: 'guide-travel.html', t: '旅居参考指南' },
+    { g: '旅居', u: 'article5.html', t: '第一次旅居的 12 个细节' },
+    { g: '旅居', u: 'article6.html', t: '旅居一个月要花多少钱' },
+    { g: '旅居', u: 'article9.html', t: '异地旅居生病怎么办' },
+    { g: '健康', u: 'health.html', t: '乐龄品质生活指南' },
+    { g: '健康', u: 'article7.html', t: '在家测血压的 7 个错误' },
+    { g: '健康', u: 'article8.html', t: '减盐不难受的 6 个办法' },
+    { g: '健康', u: 'article10.html', t: '60 岁后睡眠的 6 个调整' },
+    { g: '健康', u: 'article11.html', t: '八段锦在家怎么练' },
+    { g: '健康', u: 'article4.html', t: '老年人最该补的是蛋白质' },
+    { g: '健康', u: 'article13.html', t: '体检报告上的箭头怎么看' },
+    { g: '体态与 AI', u: 'ai-posture.html', t: 'AI 体态自测' },
+    { g: '体态与 AI', u: 'posture-plan.html', t: '30 天体态计划' },
+    { g: '体态与 AI', u: 'senior.html', t: '身体叙事馆' },
+    { g: '体态与 AI', u: 'ai-jiaoxue.html', t: 'AI 工具教学' },
+    { g: '体态与 AI', u: 'tools.html', t: 'AI 工具助手' },
+    { g: '办事与生活', u: 'weiquan.html', t: '维权助手' },
+    { g: '办事与生活', u: 'sololiving.html', t: '独居尊严自理清单' },
+    { g: '办事与生活', u: 'safe-check.html', t: '安心守护' },
+    { g: '办事与生活', u: 'guide-start.html', t: '从哪开始？使用指南' },
+    { g: '办事与生活', u: 'products.html', t: '好物推荐' },
+    { g: '办事与生活', u: 'tea.html', t: '茶文化好物' },
+    { g: '办事与生活', u: 'guide-tools.html', t: '生活工具怎么选' },
+    { g: '随手一看', u: 'lunch/food-wheel.html', t: '今天吃什么转盘' },
+    { g: '随手一看', u: 'sitemap.html', t: '全部内容地图' }
   ];
 
   function ensureStyles() {
@@ -145,10 +165,24 @@
 
     var terms = q.replace(/\s+/g, ' ').trim().split(' ').filter(function (x) { return x.length > 0; });
     if (!terms.length) {
-      label.textContent = '常用入口';
-      list.innerHTML = '<div class="as-hot">' + HOT.map(function (h) {
-        return '<a href="' + h.u + '">' + esc(h.t) + '</a>';
-      }).join('') + '</div>';
+      label.textContent = '常用入口（点一下直接进）';
+      var hot = '';
+      var lastg = '';
+      for (var hi = 0; hi < HOT.length; hi++) {
+        var g2 = HOT[hi].g || '';
+        if (g2 !== lastg) {
+          if (hi > 0) {
+            hot += '</div>';
+          }
+          hot += '<div class="as-head-label">' + esc(g2) + '</div><div class="as-hot">';
+          lastg = g2;
+        }
+        hot += '<a href="' + HOT[hi].u + '">' + esc(HOT[hi].t) + '</a>';
+      }
+      if (HOT.length) {
+        hot += '</div>';
+      }
+      list.innerHTML = hot;
       return;
     }
 
