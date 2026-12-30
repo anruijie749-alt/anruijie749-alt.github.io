@@ -5,9 +5,9 @@
 (function () {
   'use strict';
 
-  if (!('speechSynthesis' in window) || typeof window.SpeechSynthesisUtterance !== 'function') {
-    return;
-  }
+  var CAN_SPEAK = ('speechSynthesis' in window) && (typeof window.SpeechSynthesisUtterance === 'function');
+  var UA_STR = (navigator.userAgent || '');
+  var IS_IOS = /iPad|iPhone|iPod/.test(UA_STR) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
   var RATES = [0.7, 0.9, 1.1, 1.3];
   var RATE_DEFAULT = 1.3;
@@ -429,6 +429,10 @@
     refreshVoiceBtn();
 
     fab.addEventListener('click', function () {
+      if (!CAN_SPEAK) {
+        showToast('这个浏览器不支持语音朗读，换 Chrome 或系统浏览器再试');
+        return;
+      }
       if (!state.active) {
         start(true);
       } else {
@@ -755,6 +759,8 @@
     state.curChar = off;
     state.segBase = off;
     state.segStart = Date.now();
+    state.segAt = Date.now();
+    state.segLen = item.text.length - off;
     startTicker();
 
     var token = ++state.uid;
@@ -774,6 +780,7 @@
         return;
       }
       state.idle = 0;
+      state.segAt = Date.now();
       if (ev && typeof ev.charIndex === 'number' && ev.charIndex >= 0) {
         var dt = (Date.now() - state.segStart) / 1000;
         var read = off + ev.charIndex;
@@ -808,6 +815,10 @@
       state.idle = 0;
       state.curChar = 0;
       savePos();
+      if (IS_IOS) {
+        speakAt(i + 1, 0);
+        return;
+      }
       var nextToken = state.uid;
       window.setTimeout(function () {
         if (nextToken !== state.uid || !state.active || state.paused) {
@@ -872,6 +883,21 @@
       if (!item) {
         return;
       }
+      if (state.segAt && (Date.now() - state.segAt) > (4500 + (state.segLen || 0) * 200)) {
+        state.segAt = Date.now();
+        state.stall = (state.stall || 0) + 1;
+        state.uid++;
+        try {
+          window.speechSynthesis.cancel();
+        } catch (e) {}
+        var widx = state.idx;
+        if (state.stall > 2) {
+          state.stall = 0;
+          widx = widx + 1;
+        }
+        speakAt(widx, 0);
+        return;
+      }
       var speaking = false;
       var pending = false;
       try {
@@ -896,6 +922,12 @@
       if (state.stall > 2) {
         state.stall = 0;
         idx = idx + 1;
+      }
+      if (IS_IOS) {
+        if (state.active && !state.paused) {
+          speakAt(idx, 0);
+        }
+        return;
       }
       window.setTimeout(function () {
         if (!state.active || state.paused) {
@@ -934,6 +966,12 @@
       setPlayingIcon(false);
       if (state.queue[i] && state.queue[i].el) {
         highlight(state.queue[i].el);
+      }
+      return;
+    }
+    if (IS_IOS) {
+      if (state.active) {
+        speakAt(i, offset || 0);
       }
       return;
     }
@@ -1012,6 +1050,7 @@
     state.active = false;
     state.paused = false;
     state.seeking = false;
+    state.segAt = 0;
     state.utt = null;
     try {
       window.speechSynthesis.cancel();
