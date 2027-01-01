@@ -11,6 +11,7 @@
   var UA_STR = (navigator.userAgent || '');
   var IS_IOS = /iPad|iPhone|iPod/.test(UA_STR) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var IS_ANDROID = /Android/i.test(UA_STR);
+  var IS_WECHAT = /MicroMessenger/i.test(UA_STR);
 
   var RATES = [0.9, 1.1, 1.3, 1.5];
   var RATE_DEFAULT = 1.1;
@@ -477,8 +478,13 @@
     refreshVoiceBtn();
 
     fab.addEventListener('click', function () {
+      if (IS_WECHAT) {
+        showHint(WECHAT_TIP);
+      }
       if (!CAN_SPEAK) {
-        showToast('这个浏览器自己不能朗读。安卓请用 Chrome 或 Edge 打开本页再点；苹果请用 Safari');
+        if (!IS_WECHAT) {
+          showToast('这个浏览器自己不能朗读。安卓请用 Chrome 或 Edge 打开本页再点；苹果请用 Safari');
+        }
         return;
       }
       if (!state.active) {
@@ -736,7 +742,11 @@
     }, 2600);
   }
 
-  function showHint() {
+  var WECHAT_TIP = '微信里打开的网页读不出声音（苹果常常只念一句就停，安卓完全没声）。'
+    + '请点微信右上角的「···」，选「在浏览器中打开」（苹果也可以选「在 Safari 中打开」），'
+    + '页面换到手机浏览器以后，再点这个喇叭就能正常朗读了。';
+
+  function showHint(msg) {
     if (state.hinted) {
       return;
     }
@@ -745,7 +755,7 @@
     box.className = 'ra-hint';
     box.setAttribute('role', 'alert');
     var p = document.createElement('div');
-    p.textContent = '这台设备现在读不出声音。手机可以这样查：① 把手机媒体音量调大、看看是不是开了静音；② 安卓在「设置 → 辅助功能 → 文字转语音（TTS）」里确认装了中文语音并选中；③ 苹果在「设置 → 辅助功能 → 朗读内容」里把「朗读屏幕」和声音选成中文；④ 换个浏览器（安卓用 Chrome、苹果用 Safari）打开本页再试。';
+    p.textContent = msg || '这台设备现在读不出声音。手机可以这样查：① 把手机媒体音量调大、看看是不是开了静音；② 安卓在「设置 → 辅助功能 → 文字转语音（TTS）」里确认装了中文语音并选中；③ 苹果在「设置 → 辅助功能 → 朗读内容」里把「朗读屏幕」和声音选成中文；④ 换个浏览器（安卓用 Chrome、苹果用 Safari）打开本页再试。';
     var ok = document.createElement('button');
     ok.type = 'button';
     ok.textContent = '知道了';
