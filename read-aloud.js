@@ -5,14 +5,16 @@
 (function () {
   'use strict';
 
-  var CAN_SPEAK = ('speechSynthesis' in window) && (typeof window.SpeechSynthesisUtterance === 'function');
+  var SYNTH = window['speechSynthesis'] || window['webkitSpeechSynthesis'] || null;
+  var UTTER = window['SpeechSynthesisUtterance'] || window['webkitSpeechSynthesisUtterance'] || null;
+  var CAN_SPEAK = !!(SYNTH && UTTER);
   var UA_STR = (navigator.userAgent || '');
   var IS_IOS = /iPad|iPhone|iPod/.test(UA_STR) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var IS_ANDROID = /Android/i.test(UA_STR);
 
   var RATES = [0.9, 1.1, 1.3, 1.5];
-  var RATE_DEFAULT = 1.3;
-  var RATE_KEY = 'ra_rate';
+  var RATE_DEFAULT = 1.1;
+  var RATE_KEY = 'ra_rate2';
   var RATE_BASE = 0.9;
   var CHARS_PER_SEC = 6.2;
   var SEG_MAX = 60;
@@ -132,6 +134,32 @@
     var q = [];
     var offs = [];
     var total = 0;
+    if (IS_IOS) {
+      // iOS：整篇拼成一段，一次读完。
+      // 苹果手机上分段读时，第一段念完再要下一段，系统常直接不理（表现就是只读一句）。
+      var joined = '';
+      var firstEl = null;
+      for (var bi = 0; bi < blocks.length; bi++) {
+        var bt = clean(blocks[bi].textContent);
+        if (!bt) {
+          continue;
+        }
+        if (!firstEl) {
+          firstEl = blocks[bi];
+        }
+        joined += (joined ? ' ' : '') + bt;
+      }
+      joined = joined.trim();
+      if (joined) {
+        q.push({ text: joined, el: firstEl });
+        offs.push(0);
+        total = joined.length;
+      }
+      state.queue = q;
+      state.offs = offs;
+      state.total = total;
+      return q;
+    }
     for (var i = 0; i < blocks.length; i++) {
       var text = clean(blocks[i].textContent);
       if (!text) {
@@ -161,7 +189,7 @@
   function zhVoiceList() {
     var list = [];
     try {
-      list = window.speechSynthesis.getVoices() || [];
+      list = SYNTH.getVoices() || [];
     } catch (e) {
       list = [];
     }
@@ -220,7 +248,7 @@
   }
 
   try {
-    window.speechSynthesis.onvoiceschanged = function () {
+    SYNTH.onvoiceschanged = function () {
       voiceSearched = false;
       cachedVoice = null;
       pickVoice();
@@ -268,6 +296,7 @@
     }
     var css = [
       '.ra-bar [hidden]{display:none !important;}',
+      '.ra-bar{position:fixed;right:16px;bottom:16px;z-index:9998;font-family:inherit;display:flex;justify-content:flex-end;}',
       '.ra-bar{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:9998;font-family:inherit;display:flex;justify-content:flex-end;}',
       '.ra-fab{width:44px;height:44px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;',
       'color:#00f2fe;background:rgba(9,20,26,.72);border:1px solid rgba(0,242,254,.45);',
@@ -298,21 +327,25 @@
       '.ra-rate:hover{background:rgba(0,242,254,.20);}',
       '.ra-stop{width:auto;min-width:44px;padding:0 9px;border-radius:999px;font-size:11.5px;letter-spacing:.04em;}',
       '.ra-stop:hover{background:rgba(255,120,120,.22);border-color:rgba(255,150,150,.5);color:#ffd7d7;}',
+      '.ra-hint{position:fixed;right:16px;bottom:80px;z-index:9999;max-width:290px;',
       '.ra-hint{position:fixed;right:16px;bottom:calc(80px + env(safe-area-inset-bottom,0px));z-index:9999;max-width:290px;',
       'padding:12px 14px;font-size:14px;line-height:1.6;color:#3a2a00;background:#ffe9a8;border-radius:12px;',
       'box-shadow:0 8px 24px rgba(0,0,0,.35);}',
       '.ra-hint button{margin-top:8px;padding:8px 14px;font-size:14px;border:0;border-radius:8px;background:#3a2a00;color:#ffe9a8;cursor:pointer;}',
+      '.ra-toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:9999;',
       '.ra-toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9999;',
       'padding:8px 14px;font-size:13px;color:#eafcff;background:rgba(9,20,26,.9);border:1px solid rgba(0,242,254,.3);',
       'border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.35);white-space:nowrap;}',
       '.ra-hl{background:rgba(255,235,120,.22);box-shadow:inset 3px 0 0 #ffd700;border-radius:4px;}',
       'body.ra-reading .ra-fab{display:none;}',
       '@media (max-width:600px){',
+      '.ra-bar{right:10px;left:10px;bottom:10px;}',
       '.ra-bar{right:10px;left:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));}',
       '.ra-panel{width:100%;gap:6px;padding:7px 9px;flex-wrap:wrap;justify-content:center;}',
       '.ra-track{order:10;flex:1 0 100%;min-width:0;height:28px;margin-top:1px;}',
       '.ra-thumb{width:15px;height:15px;transform:translateX(-7.5px);}',
       '.ra-time{font-size:11px;}',
+      '.ra-hint{left:10px;right:10px;max-width:none;bottom:96px;}',
       '.ra-hint{left:10px;right:10px;max-width:none;bottom:calc(96px + env(safe-area-inset-bottom,0px));}',
       '}'
     ].join('');
@@ -445,7 +478,7 @@
 
     fab.addEventListener('click', function () {
       if (!CAN_SPEAK) {
-        showToast('这个浏览器不支持语音朗读，换 Chrome 或系统浏览器再试');
+        showToast('这个浏览器自己不能朗读。安卓请用 Chrome 或 Edge 打开本页再点；苹果请用 Safari');
         return;
       }
       if (!state.active) {
@@ -471,6 +504,10 @@
       if (!state.active) {
         return;
       }
+      if (IS_IOS) {
+        jumpTo(0, Math.max(0, Math.floor(state.curChar) - 300), true);
+        return;
+      }
       var t = state.idx - 1;
       if (t < 0) {
         t = 0;
@@ -480,6 +517,11 @@
 
     next.addEventListener('click', function () {
       if (!state.active) {
+        return;
+      }
+      if (IS_IOS) {
+        var tlen = (state.queue[0] && state.queue[0].text.length) || 0;
+        jumpTo(0, Math.min(Math.max(0, tlen - 2), Math.floor(state.curChar) + 300), true);
         return;
       }
       jumpTo(Math.min(state.idx + 1, state.queue.length - 1), 0, true);
@@ -782,7 +824,7 @@
     startTicker();
 
     var token = ++state.uid;
-    var u = new SpeechSynthesisUtterance(item.text.slice(off));
+    var u = new UTTER(item.text.slice(off));
     u.lang = 'zh-CN';
     u.rate = state.rate;
     u.pitch = 1;
@@ -890,9 +932,12 @@
       if (token !== state.uid || !state.active || state.paused) {
         return;
       }
+      if (IS_IOS) {
+        return;
+      }
       var speaking = false;
       try {
-        speaking = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+        speaking = SYNTH.speaking || SYNTH.pending;
       } catch (e) {}
       if (started || speaking) {
         state.silent = 0;
@@ -916,7 +961,7 @@
      iOS 表现为只读第一句，安卓表现为完全没声音。
      所以：残留队列先 cancel，再等一小段（安卓 340ms、iOS 220ms）才 speak。 */
   function speakNow(u, token) {
-    var s = window.speechSynthesis;
+    var s = SYNTH;
     var busy = false;
     try {
       busy = !!(s.speaking || s.pending);
@@ -946,10 +991,10 @@
       return;
     }
     try {
-      window.speechSynthesis.speak(u);
+      SYNTH.speak(u);
       try {
-        if (window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
+        if (SYNTH.paused) {
+          SYNTH.resume();
         }
       } catch (e2) {}
     } catch (e) {
@@ -959,6 +1004,9 @@
 
   function startKeep() {
     stopKeep();
+    if (IS_IOS) {
+      return;
+    }
     state.keep = window.setInterval(function () {
       if (!state.active || state.paused || state.seeking) {
         return;
@@ -972,7 +1020,7 @@
         state.stall = (state.stall || 0) + 1;
         state.uid++;
         try {
-          window.speechSynthesis.cancel();
+          SYNTH.cancel();
         } catch (e) {}
         var widx = state.idx;
         if (state.stall > 2) {
@@ -985,8 +1033,8 @@
       var speaking = false;
       var pending = false;
       try {
-        speaking = window.speechSynthesis.speaking;
-        pending = window.speechSynthesis.pending;
+        speaking = SYNTH.speaking;
+        pending = SYNTH.pending;
       } catch (e) {}
       if (speaking || pending) {
         state.idle = 0;
@@ -1000,7 +1048,7 @@
       state.stall = (state.stall || 0) + 1;
       state.uid++;
       try {
-        window.speechSynthesis.cancel();
+        SYNTH.cancel();
       } catch (e) {}
       var idx = state.idx;
       if (state.stall > 2) {
@@ -1031,7 +1079,7 @@
     state.stall = 0;
     state.idle = 0;
     try {
-      window.speechSynthesis.cancel();
+      SYNTH.cancel();
     } catch (e) {}
     state.idx = i;
     state.curChar = offset || 0;
@@ -1096,7 +1144,7 @@
     state.uid++;
     stopTicker();
     try {
-      window.speechSynthesis.cancel();
+      SYNTH.cancel();
     } catch (e) {}
     setPlayingIcon(false);
     savePos();
@@ -1125,7 +1173,7 @@
     state.segAt = 0;
     state.utt = null;
     try {
-      window.speechSynthesis.cancel();
+      SYNTH.cancel();
     } catch (e) {}
     document.body.classList.remove('ra-reading');
     clearHighlight();
@@ -1153,7 +1201,7 @@
     state.uid++;
     stopTicker();
     try {
-      window.speechSynthesis.cancel();
+      SYNTH.cancel();
     } catch (e) {}
   }
 
