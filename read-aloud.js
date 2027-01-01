@@ -8,16 +8,28 @@
   var CAN_SPEAK = ('speechSynthesis' in window) && (typeof window.SpeechSynthesisUtterance === 'function');
   var UA_STR = (navigator.userAgent || '');
   var IS_IOS = /iPad|iPhone|iPod/.test(UA_STR) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var IS_ANDROID = /Android/i.test(UA_STR);
 
-  var RATES = [0.7, 0.9, 1.1, 1.3];
+  var RATES = [0.9, 1.1, 1.3, 1.5];
   var RATE_DEFAULT = 1.3;
+  var RATE_KEY = 'ra_rate';
   var RATE_BASE = 0.9;
   var CHARS_PER_SEC = 6.2;
   var SEG_MAX = 60;
   var POS_TTL = 30 * 24 * 3600 * 1000;
 
+  function savedRate() {
+    try {
+      var v = parseFloat(window.localStorage.getItem(RATE_KEY));
+      if (v >= 0.5 && v <= 2) {
+        return v;
+      }
+    } catch (e) {}
+    return RATE_DEFAULT;
+  }
+
   var state = {
-    rate: RATE_DEFAULT,
+    rate: savedRate(),
     queue: [],
     offs: [],
     total: 0,
@@ -37,7 +49,9 @@
     calib: 0,
     segStart: 0,
     segBase: 0,
-    ticker: 0
+    ticker: 0,
+    noVoice: false,
+    silent: 0
   };
 
   var SKIP_SEL = [
@@ -70,13 +84,14 @@
     return s;
   }
 
-  function splitSentences(text) {
+  function splitSentences(text, maxLen) {
+    var lim = maxLen || SEG_MAX;
     var out = [];
     var buf = '';
     for (var i = 0; i < text.length; i++) {
       var ch = text.charAt(i);
       buf += ch;
-      if ('。！？；!?;'.indexOf(ch) >= 0 || buf.length >= SEG_MAX) {
+      if ('。！？；!?;'.indexOf(ch) >= 0 || buf.length >= lim) {
         out.push(buf);
         buf = '';
       }
@@ -122,7 +137,7 @@
       if (!text) {
         continue;
       }
-      var segs = splitSentences(text);
+      var segs = splitSentences(text, IS_IOS ? 260 : SEG_MAX);
       for (var j = 0; j < segs.length; j++) {
         var s = segs[j].trim();
         if (s.length < 2) {
@@ -474,6 +489,9 @@
       var i = RATES.indexOf(state.rate);
       state.rate = RATES[(i + 1) % RATES.length];
       state.cps = CHARS_PER_SEC * (state.rate / RATE_BASE);
+      try {
+        window.localStorage.setItem(RATE_KEY, String(state.rate));
+      } catch (e) {}
       updateRateLabel();
       if (state.active) {
         updateProgress();
@@ -685,7 +703,7 @@
     box.className = 'ra-hint';
     box.setAttribute('role', 'alert');
     var p = document.createElement('div');
-    p.textContent = '这台设备的浏览器没有可用的中文语音，读不出声音。可以试试：用手机微信或手机浏览器打开本页再点朗读；或在电脑「设置 → 时间和语言 → 语音」里添加中文语音包。';
+    p.textContent = '这台设备现在读不出声音。手机可以这样查：① 把手机媒体音量调大、看看是不是开了静音；② 安卓在「设置 → 辅助功能 → 文字转语音（TTS）」里确认装了中文语音并选中；③ 苹果在「设置 → 辅助功能 → 朗读内容」里把「朗读屏幕」和声音选成中文；④ 换个浏览器（安卓用 Chrome、苹果用 Safari）打开本页再试。';
     var ok = document.createElement('button');
     ok.type = 'button';
     ok.textContent = '知道了';
@@ -768,10 +786,11 @@
     u.lang = 'zh-CN';
     u.rate = state.rate;
     u.pitch = 1;
-    var v = pickVoice();
+    var v = state.noVoice ? null : pickVoice();
     if (v) {
       u.voice = v;
     }
+    var started = false;
     highlight(item.el);
     updateProgress();
 
@@ -802,6 +821,8 @@
       if (token !== state.uid) {
         return;
       }
+      started = true;
+      state.silent = 0;
       state.idle = 0;
       state.stall = 0;
     };
@@ -815,17 +836,14 @@
       state.idle = 0;
       state.curChar = 0;
       savePos();
-      if (IS_IOS) {
-        speakAt(i + 1, 0);
-        return;
-      }
       var nextToken = state.uid;
+      var gap = IS_ANDROID ? 300 : (IS_IOS ? 220 : 140);
       window.setTimeout(function () {
         if (nextToken !== state.uid || !state.active || state.paused) {
           return;
         }
         speakAt(i + 1, 0);
-      }, 140);
+      }, gap);
     };
 
     u.onerror = function (ev) {
@@ -837,27 +855,36 @@
       }
       state.idle = 0;
       state.errCount = (state.errCount || 0) + 1;
-      if (state.errCount > 3) {
+      if (state.errCount > 4) {
         finish();
         showHint();
         return;
       }
-      speakAt(i + 1, 0);
+      var name = (ev && ev.error) ? String(ev.error) : '';
+      var retryable = (name === 'not-allowed' || name === 'audio-busy' || name === 'synthesis-failed' || name === '');
+      if (retryable && state.errCount <= 2) {
+        window.setTimeout(function () {
+          if (!state.active || state.paused || token !== state.uid) {
+            return;
+          }
+          if (state.errCount >= 2) {
+            state.noVoice = true;
+          }
+          speakAt(i, 0);
+        }, IS_ANDROID ? 420 : 260);
+        return;
+      }
+      window.setTimeout(function () {
+        if (!state.active || state.paused || token !== state.uid) {
+          return;
+        }
+        speakAt(i + 1, 0);
+      }, 200);
     };
 
     state.utt = u;
     state.idle = 0;
-    try {
-      window.speechSynthesis.speak(u);
-      try {
-        if (window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
-        }
-      } catch (e) {}
-    } catch (e) {
-      finish();
-      return;
-    }
+    speakNow(u, token);
 
     setTimeout(function () {
       if (token !== state.uid || !state.active || state.paused) {
@@ -867,10 +894,67 @@
       try {
         speaking = window.speechSynthesis.speaking || window.speechSynthesis.pending;
       } catch (e) {}
-      if (!speaking) {
-        showHint();
+      if (started || speaking) {
+        state.silent = 0;
+        return;
       }
+      // 完全没出声：先怀疑这台设备挑中的语音包读不出来，换回系统默认识一次
+      state.silent = (state.silent || 0) + 1;
+      if (state.silent <= 2 && !state.noVoice) {
+        state.noVoice = true;
+        cachedVoice = null;
+        voiceSearched = false;
+        speakAt(i, 0);
+        return;
+      }
+      showHint();
     }, 2600);
+  }
+
+  /* 统一朗读出口。
+     Android / iOS 上，cancel() 之后马上 speak() 会被系统吞掉：
+     iOS 表现为只读第一句，安卓表现为完全没声音。
+     所以：残留队列先 cancel，再等一小段（安卓 340ms、iOS 220ms）才 speak。 */
+  function speakNow(u, token) {
+    var s = window.speechSynthesis;
+    var busy = false;
+    try {
+      busy = !!(s.speaking || s.pending);
+    } catch (e) {}
+    var wait = 0;
+    if (busy) {
+      try {
+        s.cancel();
+      } catch (e) {}
+      wait = IS_ANDROID ? 340 : (IS_IOS ? 220 : 120);
+    } else if (IS_ANDROID) {
+      wait = 120;
+    } else if (IS_IOS) {
+      wait = 60;
+    }
+    if (wait > 0) {
+      window.setTimeout(function () {
+        fireSpeak(u, token);
+      }, wait);
+    } else {
+      fireSpeak(u, token);
+    }
+  }
+
+  function fireSpeak(u, token) {
+    if (!state.active || state.paused || token !== state.uid) {
+      return;
+    }
+    try {
+      window.speechSynthesis.speak(u);
+      try {
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+      } catch (e2) {}
+    } catch (e) {
+      finish();
+    }
   }
 
   function startKeep() {
@@ -923,18 +1007,12 @@
         state.stall = 0;
         idx = idx + 1;
       }
-      if (IS_IOS) {
-        if (state.active && !state.paused) {
-          speakAt(idx, 0);
-        }
-        return;
-      }
       window.setTimeout(function () {
         if (!state.active || state.paused) {
           return;
         }
         speakAt(idx, 0);
-      }, 160);
+      }, IS_ANDROID ? 360 : 200);
     }, 1000);
   }
 
@@ -969,18 +1047,12 @@
       }
       return;
     }
-    if (IS_IOS) {
-      if (state.active) {
-        speakAt(i, offset || 0);
-      }
-      return;
-    }
     setTimeout(function () {
       if (!state.active) {
         return;
       }
       speakAt(i, offset || 0);
-    }, 60);
+    }, IS_ANDROID ? 200 : 80);
   }
 
   function start(resume) {
